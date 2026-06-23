@@ -63,7 +63,7 @@ func TestAddGetDelete(t *testing.T) {
 	err = store.Delete(number)
 	assert.NoError(t, err)
 	_, err = store.Get(number)
-	assert.Error(t, err)
+	require.ErrorIs(t, err, sql.ErrNoRows)
 }
 
 // TestSetAddress проверяет обновление адреса
@@ -133,6 +133,8 @@ func TestGetByClient(t *testing.T) {
 	require.NoError(t, err)
 	defer db.Close()
 
+	store := NewParcelStore(db)
+
 	parcels := []Parcel{
 		getTestParcel(),
 		getTestParcel(),
@@ -147,52 +149,34 @@ func TestGetByClient(t *testing.T) {
 	parcels[2].Client = client
 
 	// add
-	// добавляем новую посылку в БД, проверяем отсутствие ошибки и наличии идентификатора
+	// добавляем новую посылку в БД, проверяем отсутствие ошибки и наличие идентификатора
 	for i := 0; i < len(parcels); i++ {
-		id, err := db.Exec("insert into parcel (client, status, address, created_at) values (:client, :status, :address, :created_at)",
-			sql.Named("client", parcels[i].Client),
-			sql.Named("status", parcels[i].Status),
-			sql.Named("address", parcels[i].Address),
-			sql.Named("created_at", parcels[i].CreatedAt))
-		assert.NoError(t, err)
-
-		lastID, err := id.LastInsertId()
+		id, err := store.Add(parcels[i])
 		assert.NoError(t, err)
 
 		// обновляем идентификатор добавленной у посылки
-		parcels[i].Number = int(lastID)
+		parcels[i].Number = id
 
 		// сохраняем добавленную посылку в структуру map, чтобы её можно было легко достать по идентификатору посылки
-		parcelMap[int(lastID)] = parcels[i]
+		parcelMap[id] = parcels[i]
 	}
 
 	// get by client
 	// получем список посылок по идентификатору клиента, сохранённого в переменной client
-	storedParcels, err := db.Query("select number, client, status, address, created_at from parcel where client = :client",
-		sql.Named("client", client))
-	// убедитесь в отсутствии ошибки
+	storedParcels, err := store.GetByClient(client)
+	// проверяем отсутствие ошибки
 	assert.NoError(t, err)
-	defer storedParcels.Close()
 
 	// проверяем, что количество полученных посылок совпадает с количеством добавленных
-	var res []Parcel
-	for storedParcels.Next() {
-		var p Parcel
-		err = storedParcels.Scan(&p.Number, &p.Client, &p.Status, &p.Address, &p.CreatedAt)
-		assert.NoError(t, err)
-		res = append(res, p)
-	}
-	assert.Equal(t, len(parcelMap), len(res))
+	assert.Equal(t, len(parcelMap), len(storedParcels))
 
 	// check
-	for _, parcel := range res {
+	for _, parcel := range storedParcels {
 		// порверяем, что все посылки из storedParcels есть в parcelMap
 		addedParcel, storedParcel := parcelMap[parcel.Number]
 		assert.True(t, storedParcel, parcel.Number)
 
 		// порверяем, что значения полей полученных посылок заполнены верно
-		assert.Equal(t, addedParcel.Client, parcel.Client)
-		assert.Equal(t, addedParcel.Status, parcel.Status)
-		assert.Equal(t, addedParcel.Address, parcel.Address)
+		assert.Equal(t, addedParcel, parcel)
 	}
 }

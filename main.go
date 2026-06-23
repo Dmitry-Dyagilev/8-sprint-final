@@ -101,6 +101,7 @@ func main() {
 	db, err := sql.Open("sqlite", "tracker.db")
 	if err != nil {
 		fmt.Println("error opening db:", err)
+		return
 	}
 	defer db.Close()
 

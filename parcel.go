@@ -67,6 +67,9 @@ func (s ParcelStore) GetByClient(client int) ([]Parcel, error) {
 		}
 		res = append(res, p)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("error getting strings: %w", err)
+	}
 	return res, nil
 
 }
@@ -85,46 +88,23 @@ func (s ParcelStore) SetStatus(number int, status string) error {
 func (s ParcelStore) SetAddress(number int, address string) error {
 	// реализуйте обновление адреса в таблице parcel
 	// менять адрес можно только если значение статуса registered
-	row := s.db.QueryRow("select status from parcel where number = :number",
+	_, err := s.db.Exec("update parcel set address = :address where status = :status and number = :number",
+		sql.Named("address", address),
+		sql.Named("status", ParcelStatusRegistered),
 		sql.Named("number", number))
-
-	p := Parcel{}
-	err := row.Scan(&p.Status)
 	if err != nil {
-		return fmt.Errorf("error updating parcel status: %w", err)
+		return fmt.Errorf("error updating parcel address: %w", err)
 	}
-	if p.Status == ParcelStatusRegistered {
-		_, err := s.db.Exec("update parcel set address = :address where number = :number",
-			sql.Named("address", address),
-			sql.Named("number", number))
-		if err != nil {
-			return fmt.Errorf("error updating parcel address: %w", err)
-		}
-		return nil
-	}
-	return fmt.Errorf("invalid parcel update status")
+	return nil
 }
 
 func (s ParcelStore) Delete(number int) error {
-	// Получаем статус посылки
-	row := s.db.QueryRow("select status from parcel where number = :number",
-		sql.Named("number", number))
-	p := Parcel{}
-	err := row.Scan(&p.Status)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return fmt.Errorf("parcel %d not found", number)
-		}
-		return fmt.Errorf("error reading parcel status: %w", err)
-	}
 
-	if p.Status == ParcelStatusRegistered {
-		_, err := s.db.Exec("delete from parcel where number = :number",
-			sql.Named("number", number))
-		if err != nil {
-			return fmt.Errorf("error deleting parcel: %w", err)
-		}
-		return nil
+	_, err := s.db.Exec("delete from parcel where status = :status and number = :number",
+		sql.Named("number", number),
+		sql.Named("status", ParcelStatusRegistered))
+	if err != nil {
+		return fmt.Errorf("error deleting parcel: %w", err)
 	}
 	return nil
 }
